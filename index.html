@@ -161,10 +161,12 @@
       </div>
     </div>
 
-    <p class="subtitle">Ingresa tu código de rastreo (ej. <code>JP-ABC123</code>) para consultar el estado en tiempo real.</p>
+    <p class="subtitle">
+      Ingresa tu código de pedido (ej. <code>JP-ABC123</code>) o tu guía oficial de <strong>Japan Post</strong> (ej. <code>EN123456789JP</code>).
+    </p>
 
     <div class="search">
-      <input type="text" id="codigoInput" placeholder="Ej. JP-ABC123">
+      <input type="text" id="codigoInput" placeholder="Ej. JP-ABC123 o EN123456789JP" onkeydown="if(event.key==='Enter')buscarPedido()">
       <button onclick="buscarPedido()">Rastrear</button>
     </div>
 
@@ -181,12 +183,18 @@
 
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbwrkPCAT06NSsN-QXtsivvzAXNmmxnS7ystn0AvXs4Up9VJHB_Llv_JosgbUFRObfrqmQ/exec";
+    // Tip: si quieres que abra chat directo, pon aquí solo tu número con código de país (ej. "819012345678")
     const WHATSAPP_ADMIN = "https://whatsapp.com/channel/0029Vb9NsN00G0Xfy43IM42T";
     const TIENDA_URL = "https://akibacardsradar.com/";
 
     document.getElementById("tiendaLink").href = TIENDA_URL;
-    document.getElementById("soporteLink").href =
-      `https://wa.me/${WHATSAPP_ADMIN}?text=${encodeURIComponent("Hola Akiba Cards Radar, tengo una consulta sobre mi pedido.")}`;
+    const soporteEl = document.getElementById("soporteLink");
+    if (WHATSAPP_ADMIN.startsWith("http")) {
+      soporteEl.href = WHATSAPP_ADMIN;
+    } else {
+      const soloDigitos = WHATSAPP_ADMIN.replace(/\D/g, "");
+      soporteEl.href = `https://wa.me/${soloDigitos}?text=${encodeURIComponent("Hola Akiba Cards Radar, tengo una consulta sobre mi pedido.")}`;
+    }
 
     const etapas = {
       "Pendiente de pago": 10,
@@ -206,6 +214,16 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+    }
+
+    function esGuiaJapanPost(str) {
+      const limpia = String(str || "").trim().toUpperCase().replace(/[\s-]/g, "");
+      return /^[A-Z]{2}\d{9}JP$/.test(limpia) || /^\d{11,12}$/.test(limpia);
+    }
+
+    function urlJapanPost(guia) {
+      const limpia = String(guia || "").trim().replace(/[\s-]/g, "");
+      return `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=en&reqCodeNo1=${encodeURIComponent(limpia)}`;
     }
 
     window.onload = () => {
@@ -235,11 +253,20 @@
 
           if (!esCancel && data.tracking_postal) {
             let link = "";
-            const guiaEnc = encodeURIComponent(data.tracking_postal.trim());
+            const guiaRaw = data.tracking_postal.trim();
+            const guiaEnc = encodeURIComponent(guiaRaw);
             const paq = (data.paqueteria || "").toLowerCase();
 
-            if (paq.includes("japan post") || paq.includes("ems")) {
-              link = `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=en&reqCodeNo1=${guiaEnc}`;
+            if (
+              paq.includes("japan") ||
+              paq.includes("jp post") ||
+              paq.includes("jppost") ||
+              paq.includes("ems") ||
+              paq.includes("air") ||
+              paq.includes("packet") ||
+              esGuiaJapanPost(guiaRaw)
+            ) {
+              link = urlJapanPost(guiaRaw);
             } else if (paq.includes("yamato")) {
               link = `https://jizen.kuronekoyamato.co.jp/jizen/servlet/crjz.b.NQ0010?id=${guiaEnc}`;
             } else if (paq.includes("sagawa")) {
@@ -250,9 +277,9 @@
 
             postalHTML = `
               <div class="postal">
-                <div>✈️ <strong>Paquetería:</strong> ${escaparHTML(data.paqueteria || "Asignada")}</div>
-                <div>🔢 <strong>Guía Postal:</strong> <code>${escaparHTML(data.tracking_postal)}</code></div>
-                ${link ? `<a class="btn-link" href="${link}" target="_blank" rel="noopener">🔍 Rastrear en ${escaparHTML(data.paqueteria)}</a>` : ""}
+                <div>✈️ <strong>Paquetería:</strong> ${escaparHTML(data.paqueteria || "Japan Post")}</div>
+                <div>🔢 <strong>Guía Postal:</strong> <code>${escaparHTML(guiaRaw)}</code></div>
+                ${link ? `<a class="btn-link" href="${link}" target="_blank" rel="noopener">🔍 Rastrear en ${escaparHTML(data.paqueteria || "Japan Post")}</a>` : ""}
               </div>`;
           }
 
@@ -272,6 +299,16 @@
             <div class="badge ${esCancel ? 'cancel' : ''}">📍 ${escaparHTML(data.estado)}</div>
             ${postalHTML}
           `;
+        } else if (esGuiaJapanPost(codigo)) {
+          const guiaLimpia = codigo.toUpperCase().replace(/[\s-]/g, "");
+          resDiv.innerHTML = `
+            <div class="postal">
+              <div>📮 <strong>Guía oficial de Japan Post detectada:</strong> <code>${escaparHTML(guiaLimpia)}</code></div>
+              <div style="font-size:0.84rem;color:#475569;margin-top:4px;">
+                Consulta el seguimiento paso a paso directamente en el portal oficial de Japan Post:
+              </div>
+              <a class="btn-link" href="${urlJapanPost(guiaLimpia)}" target="_blank" rel="noopener">🔍 Rastrear en Japan Post</a>
+            </div>`;
         } else {
           resDiv.innerHTML = `<p class="error">❌ Código no encontrado. Verifica que esté bien escrito.</p>`;
         }
